@@ -63,8 +63,20 @@ kubectl apply -f manifests
 
 ## Access
 
-Once the ingress is in place, open `http://localhost:8081` or run:
+There is no Ingress. [`manifests/gateway.yaml`](manifests/gateway.yaml) declares a
+Cilium `Gateway` in the `exercises` namespace — the only object that requests a
+DigitalOcean load balancer — and [`manifests/httproute.yaml`](manifests/httproute.yaml)
+routes `/` to `log-output-svc` and `/pingpong` to `ping-pong-svc`, stripping the
+prefix before it reaches the ping-pong app:
 
 ```bash
-curl http://localhost:8081   # info file content, MESSAGE, log lines, then "Ping / Pongs: ${count}"
+kubectl -n exercises get gateway,httproute
+GW_IP="$(kubectl -n exercises get gateway ns-exercises-gateway \
+    -o jsonpath='{.status.addresses[0].value}')"
+curl "http://$GW_IP/"          # info file content, MESSAGE, log lines, then "Ping / Pongs: ${count}"
+curl "http://$GW_IP/pingpong"  # pong ${count}
 ```
+
+The `cilium` GatewayClass ships with DOKS (see `../doks/README.md`); locally with
+k3d you need a controller that implements the Gateway API before the same
+manifests become reachable.

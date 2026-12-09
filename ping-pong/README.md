@@ -75,10 +75,12 @@ A StatefulSet names its pods `<statefulset>-<ordinal>.<service>.<namespace>`, so
 
 ## Access the app
 
-The route lives in [log-output's ingress](../log-output/manifests/ingress.yaml), which serves `/` from `log-output-svc` and `/pingpong` from `ping-pong-svc`.
+The route lives in [log-output's HTTPRoute](../log-output/manifests/httproute.yaml), which serves `/` from `log-output-svc` and `/pingpong` from `ping-pong-svc`. The `/pingpong` prefix is rewritten to `/` before it reaches the app, so the app still only serves its plain `/` and `/pings` paths.
 
 ```bash
-curl http://localhost:8081/pingpong   # pong ${count}
+GW_IP="$(kubectl -n exercises get gateway ns-exercises-gateway \
+    -o jsonpath='{.status.addresses[0].value}')"
+curl "http://$GW_IP/pingpong"   # pong ${count}
 ```
 
-`GET /pings` is not reachable through the ingress. Use `kubectl -n exercises port-forward deploy/ping-pong 9090:8081` and `curl localhost:9090/pings`.
+`GET /pings` is not reachable through the HTTPRoute: only `/pingpong` is routed to this Service (and its prefix is stripped), so a request to `/pings` lands on log-output instead. Use `kubectl -n exercises port-forward deploy/ping-pong 9090:8081` and `curl localhost:9090/pings`.
