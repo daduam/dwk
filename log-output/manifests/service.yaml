@@ -4,10 +4,10 @@ metadata:
   name: log-output-svc
   namespace: exercises
 spec:
-  type: ClusterIP
+  type: NodePort
   selector:
     app: log-output
   ports:
-    - port: 3456
+    - port: 80
       protocol: TCP
       targetPort: 8081

@@ -4,22 +4,24 @@ metadata:
   name: log-output-ingress
   namespace: exercises
   annotations:
-    traefik.ingress.kubernetes.io/router.middlewares: default-strip-pingpong@kubernetescrd
+    nginx.ingress.kubernetes.io/use-regex: "true"
+    nginx.ingress.kubernetes.io/rewrite-target: /$2
 spec:
+  ingressClassName: nginx
   rules:
   - http:
       paths:
-      - path: /
-        pathType: Prefix
-        backend:
-          service:
-            name: log-output-svc
-            port:
-              number: 3456
-      - path: /pingpong
-        pathType: Prefix
+      - path: /pingpong(/|$)(.*)
+        pathType: ImplementationSpecific
         backend:
           service:
             name: ping-pong-svc
             port:
-              number: 3456
+              number: 80
+      - path: /()(.*)
+        pathType: ImplementationSpecific
+        backend:
+          service:
+            name: log-output-svc
+            port:
+              number: 80

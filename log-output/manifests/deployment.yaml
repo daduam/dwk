@@ -24,8 +24,15 @@ spec:
                 path: "information.txt"
       containers:
         - name: log-output-writer
-          image: daduam/dwk-log-output-writer
+          image: daduam0/dwk-log-output-writer
           imagePullPolicy: IfNotPresent
+          resources:
+            requests:
+              cpu: 100m
+              memory: 64Mi
+            limits:
+              cpu: 500m
+              memory: 128Mi
           volumeMounts:
             - name: logs
               mountPath: /app/logs
@@ -33,8 +40,15 @@ spec:
             - name: OUTPUT_FILE
               value: /app/logs/output.log
         - name: log-output-reader
-          image: daduam/dwk-log-output-reader
+          image: daduam0/dwk-log-output-reader
           imagePullPolicy: IfNotPresent
+          resources:
+            requests:
+              cpu: 100m
+              memory: 64Mi
+            limits:
+              cpu: 500m
+              memory: 128Mi
           volumeMounts:
             - name: logs
               mountPath: /app/logs
@@ -47,7 +61,7 @@ spec:
             - name: PORT
               value: "8081"
             - name: PING_PONG_URL
-              value: http://ping-pong-svc:3456
+              value: http://ping-pong-svc:80
             - name: INFORMATION_FILE
               value: "/config/information.txt"
             - name: MESSAGE
