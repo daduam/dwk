@@ -28,7 +28,7 @@ go run .
 
 ## API
 
-The backend serves the API at its root. Through the cluster ingress the same
+The backend serves the API at its root. Through the cluster HTTPRoute the same
 endpoints are available under `/api`.
 
 ### List todos
@@ -81,15 +81,17 @@ duplicate the examples nor wipe real rows. The SQL lives in [`store.go`](store.g
 ## Deploy to Kubernetes
 
 The backend needs the PostgreSQL StatefulSet and the `postgres-credentials`
-Secret from [../manifests/postgres](../manifests/postgres), which is where the
-deployment reads `DATABASE_URL` from. See [../README.md](../README.md) for the
-full sequence; from this directory:
+Secret from `../kubernetes/overlays/dev/secret.enc.yaml` (applied after the
+overlay creates the `project` namespace), which is where the deployment reads
+`DATABASE_URL` from. See [../README.md](../README.md) for the full sequence;
+from this directory:
 
 ```bash
-docker build -t daduam/dwk-the-project-todos-backend .
-k3d image import daduam/dwk-the-project-todos-backend -c k3s-default
-kubectl apply -f ../manifests/todos-backend/
-kubectl -n project rollout restart deployment/the-project-todos-backend
+docker build -t daduam0/dwk-the-project-todos-backend:$TAG .
+docker push daduam0/dwk-the-project-todos-backend:$TAG
+kubectl apply -k ../kubernetes/overlays/dev
+kubectl -n project set image deployment/the-project-todos-backend \
+    the-project-todos-backend=daduam0/dwk-the-project-todos-backend:$TAG
 ```
 
 `DATABASE_URL` addresses a single pod rather than the service, and its database
@@ -99,8 +101,8 @@ StatefulSet sets only `POSTGRES_PASSWORD`:
 A StatefulSet names its pods `<statefulset>-<ordinal>.<service>.<namespace>`, so
 renaming the StatefulSet or its headless service changes this host.
 
-Through the ingress, from the host:
+Through the HTTPRoute, from the host:
 
 ```bash
-curl http://localhost:8081/api/todos
+curl "http://$IP/api/todos"
 ```

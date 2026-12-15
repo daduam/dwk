@@ -2,103 +2,110 @@
 
 The project app: a todo frontend, a todo backend, an hourly CronJob that adds a
 random Wikipedia article to read, and the PostgreSQL database they share, running
-in the `project` namespace of the local k3d cluster. The ingress serves `/` from
-the frontend and `/api` from the backend, stripping the `/api` prefix.
+in the `project` namespace of a Kubernetes cluster. A Gateway API `Gateway` and
+`HTTPRoute` expose the app: `/` goes to the frontend, `/api` to the backend with
+the `/api` prefix rewritten to `/`.
 
 ```
 the-project/
-├── manifests/            namespace, PV/PVC, ingress, strip-api middleware
-│   ├── postgres/         secret.enc.yaml, service.yaml, statefulset.yaml
-│   ├── todo-cronjob/     hourly CronJob that adds a random Wikipedia todo
-│   ├── todos/            frontend deployment and service
-│   └── todos-backend/    backend deployment and service
-├── todos/                frontend source and Dockerfile
-└── todos-backend/        backend source and Dockerfile
+├── kubernetes/
+│   ├── base/                     kustomize base: namespace, Gateway, HTTPRoute
+│   │   ├── postgres/             service.yaml, statefulset.yaml
+│   │   ├── todo-cronjob/         hourly CronJob that adds a random Wikipedia todo
+│   │   ├── todos/                frontend deployment, service, shared-data-pvc
+│   │   └── todos-backend/        backend deployment and service
+│   └── overlays/
+│       └── dev/                  overlay; SOPS-encrypted secret.enc.yaml
+├── todos/                        frontend source and Dockerfile
+└── todos-backend/                backend source and Dockerfile
 ```
 
 - **`todos/`** fetches the todo list from the backend pod-to-pod and renders it
   server-side on the `shared-data` volume's cached image.
 - **`todos-backend/`** serves `GET /todos` and `POST /todos`.
-- **the CronJob** (in `manifests/todo-cronjob/`) runs hourly, picks a random
+- **the CronJob** (in `kubernetes/base/todo-cronjob/`) runs hourly, picks a random
   Wikipedia article, and posts `Read <URL>` to the backend's `POST /todos`. It
   needs no custom image: the script runs in stock `curlimages/curl`.
 
 ## Prerequisites
 
-```bash
-k3d cluster create k3s-default --agents 2 --port 8082:30080@agent:0 --port 8081:80@loadbalancer
-```
-
-Also needs `docker`, `kubectl`, `sops`, and `age`.
+Needs `docker`, `kubectl`, `sops`, `age`, and a cluster with the Gateway API and
+the `cilium` GatewayClass (the DOKS cluster created by
+[`../doks/apply-cluster-state.sh`](../doks/apply-cluster-state.sh) has both).
 
 ## Secrets
 
 The credentials are committed encrypted; the plaintext and the private key are not.
 
 ```bash
-age-keygen -o ~/.config/sops/age/keys.txt                        # once per machine
-sops manifests/postgres/secret.enc.yaml                          # edit, re-encrypted on save
-sops -d manifests/postgres/secret.enc.yaml | kubectl apply -f -   # apply
+age-keygen -o ~/.config/sops/age/keys.txt                            # once per machine
+sops kubernetes/overlays/dev/secret.enc.yaml                         # edit, re-encrypted on save
+sops -d kubernetes/overlays/dev/secret.enc.yaml | kubectl apply -f - # apply
 ```
 
-Encryption protects the git copy only; anyone with read access to Secrets in the
-cluster can still print the values.
+kubectl's built-in kustomize cannot run the `ksops` exec plugin, so the overlay
+holds no generator: apply the overlay first (it creates the `project` namespace),
+then apply the decrypted Secret. Encryption protects the git copy only; anyone
+with read access to Secrets in the cluster can still print the values.
 
 ## Deploy
 
-Images are built locally and imported; the manifests use fixed tags with
-`imagePullPolicy: IfNotPresent`, so a rebuilt image needs a restart.
+Images are pushed to Docker Hub with a unique tag, and the Deployments are
+updated with `kubectl set image`; `imagePullPolicy: IfNotPresent` means a
+changed tag is what triggers the rollout and the pull.
 
 ```bash
 cd the-project
 
-kubectl apply -f manifests/                       # namespace, PV/PVC, ingress, middleware
+TAG="$(git rev-parse --short HEAD)"
+docker build -t "daduam0/dwk-the-project-todos-backend:$TAG" todos-backend
+docker push "daduam0/dwk-the-project-todos-backend:$TAG"
+docker build -t "daduam0/dwk-the-project-todos:$TAG" todos
+docker push "daduam0/dwk-the-project-todos:$TAG"
 
-sops -d manifests/postgres/secret.enc.yaml | kubectl apply -f -
-kubectl apply -f manifests/postgres/service.yaml
-kubectl apply -f manifests/postgres/statefulset.yaml
-kubectl -n project rollout status statefulset/postgres-stset --timeout=180s
-
-docker build -t daduam/dwk-the-project-todos-backend todos-backend
-k3d image import daduam/dwk-the-project-todos-backend -c k3s-default
-kubectl apply -f manifests/todos-backend/
-kubectl -n project rollout restart deployment/the-project-todos-backend
-kubectl -n project rollout status deployment/the-project-todos-backend --timeout=120s
-
-kubectl apply -f manifests/todo-cronjob/          # hourly random-Wikipedia todo
-
-docker build -t daduam/dwk-the-project-todos todos
-k3d image import daduam/dwk-the-project-todos -c k3s-default
-kubectl apply -f manifests/todos/
-kubectl -n project rollout status deployment/the-project-todos --timeout=120s
+kubectl apply -k kubernetes/overlays/dev
+sops -d kubernetes/overlays/dev/secret.enc.yaml | kubectl apply -f -
+kubectl -n project set image deployment/the-project-todos-backend \
+    the-project-todos-backend="daduam0/dwk-the-project-todos-backend:$TAG"
+kubectl -n project set image deployment/the-project-todos \
+    the-project-todos="daduam0/dwk-the-project-todos:$TAG"
+kubectl -n project rollout status statefulset/postgres-stset --timeout=300s
+kubectl -n project rollout status deployment/the-project-todos-backend --timeout=180s
+kubectl -n project rollout status deployment/the-project-todos --timeout=180s
 ```
 
 The StatefulSet `rollout status` waits for the `pg_isready` readiness probe, so
-the backend does not start against a database that is still coming up.
+the backend does not start against a database that is still coming up. Postgres
+may briefly be in `CreateContainerConfigError` between the overlay apply and the
+Secret apply; it recovers on its own once the Secret exists.
 
 ## Access
 
 ```bash
-open http://localhost:8081
-curl http://localhost:8081/api/todos
-curl -X POST http://localhost:8081/api/todos \
+IP="$(kubectl -n project get gateway ns-project-gateway \
+    -o jsonpath='{.status.addresses[0].value}')"
+curl "http://$IP/"
+curl "http://$IP/api/todos"
+curl -X POST "http://$IP/api/todos" \
   -H 'Content-Type: application/json' -d '{"content":"hello"}'
 ```
 
 ## Notes
 
-- `kubectl apply` is not recursive: `kubectl apply -f manifests/` applies the flat
-  files only, so the service directories go in individually. `manifests/postgres/`
-  cannot be applied as a directory at all, since it holds ciphertext; apply the
-  Secret from the decrypted stream and the other two files by name.
-- Todos live in the `data-postgres-stset-0` volume and the image cache in
-  `shared-data-pvc`, so deleting either pod keeps the data.
+- The base is environment-independent; `kubernetes/overlays/dev` adds the
+  environment-specific bits (the SOPS Secret). Render with
+  `kubectl kustomize kubernetes/overlays/dev` and deploy with
+  `kubectl apply -k kubernetes/overlays/dev`.
+- The image cache lives on `shared-data-pvc` (a `PersistentVolumeClaim` in
+  `kubernetes/base/todos/`, using the cluster's default storage class), so the
+  cached image survives pod restarts. Todos live in the `data-postgres-stset-0`
+  volume.
 - The StatefulSet sets only `POSTGRES_PASSWORD`, so the image defaults to user
   `postgres` and database `postgres`. `DATABASE_URL` must agree, and addresses a
   single pod rather than the service:
   `postgres://postgres:<password>@postgres-stset-0.postgres-svc.project:5432/postgres`.
 - The CronJob resolves `Special:Random` with curl's `%{redirect_url}` and posts
-  `Read <URL>` to `the-project-todos-backend-svc:1234`. Run it on demand with
+  `Read <URL>` to `the-project-todos-backend-svc:80`. Run it on demand with
   `kubectl -n project create job --from=cronjob/the-project-todo-cronjob manual-1`.
   If the URL exceeds the backend's 140-character limit the backend answers `400`;
   the Job logs the status and response but only fails on `5xx`.

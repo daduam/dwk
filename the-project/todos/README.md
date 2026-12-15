@@ -4,48 +4,43 @@ The todos app frontend: serves server-rendered HTML and the daily image.
 It depends on [the-project/todos-backend](../todos-backend) for the todo list.
 
 - The page fetches the todo list from the backend pod-to-pod via `TODO_API_URL` and renders it server-side.
-- The form submits to `/api/todos`, which the ingress routes to the backend's `POST /todos` (the `strip-api` middleware removes the `/api` prefix).
+- The form submits to `/api/todos`, which the `HTTPRoute` routes to the backend's `POST /todos` (a `URLRewrite` filter replaces the `/api` prefix with `/`).
 
-## Create the k3d cluster
+## Prerequisites
 
-```bash
-k3d cluster create k3s-default \
-  --agents 2 \
-  --port 8082:30080@agent:0 \
-  --port 8081:80@loadbalancer
-```
+See [../README.md](../README.md); the cluster needs the Gateway API and the
+`cilium` GatewayClass.
 
-This creates a cluster with two agent nodes:
-- **agent-0**: NodePort 30080 mapped to host port **8082**
-- **loadbalancer**: Port 80 mapped to host port **8081**
-
-## Build, import, and deploy
+## Build and deploy
 
 See [../README.md](../README.md) for the full sequence, which also deploys the
 backend and the database first. From this directory:
 
 ```bash
-docker build -t daduam/dwk-the-project-todos .
-k3d image import daduam/dwk-the-project-todos -c k3s-default
-kubectl apply -f ../manifests/todos/
+docker build -t daduam0/dwk-the-project-todos:$TAG .
+docker push daduam0/dwk-the-project-todos:$TAG
+kubectl apply -k ../kubernetes/overlays/dev
+kubectl -n project set image deployment/the-project-todos \
+    the-project-todos=daduam0/dwk-the-project-todos:$TAG
 ```
 
-The frontend requires `TODO_API_URL` to be set; the deployment manifest points it at `http://the-project-todos-backend-svc:1234`.
+The frontend requires `TODO_API_URL` to be set; the deployment manifest points it at `http://the-project-todos-backend-svc:80`.
 
 ## Access the app
 
-Once deployed with the ingress in place, open `http://localhost:8081` in your browser or run:
+Once deployed, open `http://$IP` (where `IP` is the address of the
+`ns-project-gateway` Gateway in namespace `project`) in your browser or run:
 
 ```bash
-curl http://localhost:8081
+curl "http://$IP"
 ```
 
-The todo list is rendered server-side from the backend API. Adding a todo posts to `/api/todos`, which the ingress routes to the backend.
+The todo list is rendered server-side from the backend API. Adding a todo posts to `/api/todos`, which the `HTTPRoute` routes to the backend.
 
 ## Access the API directly
 
-The backend API is exposed under `/api` through the same ingress:
+The backend API is exposed under `/api` through the same `HTTPRoute`:
 
 ```bash
-curl http://localhost:8081/api/todos
+curl "http://$IP/api/todos"
 ```

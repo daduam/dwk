@@ -15,7 +15,7 @@ spec:
     spec:
       containers:
         - name: the-project-todos-backend
-          image: daduam/dwk-the-project-todos-backend
+          image: daduam0/dwk-the-project-todos-backend
           imagePullPolicy: IfNotPresent
           resources:
             requests:

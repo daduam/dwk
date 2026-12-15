@@ -27,7 +27,7 @@ spec:
               mountPath: /app/data
       containers:
         - name: the-project-todos
-          image: daduam/dwk-the-project-todos
+          image: daduam0/dwk-the-project-todos
           imagePullPolicy: IfNotPresent
           volumeMounts:
             - name: shared-data
@@ -43,7 +43,7 @@ spec:
             - name: PORT
               value: "8081"
             - name: TODO_API_URL
-              value: http://the-project-todos-backend-svc:1234
+              value: http://the-project-todos-backend-svc:80
             - name: PICSUM_URL
               value: https://picsum.photos/1200
             - name: IMAGE_FILE
