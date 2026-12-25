@@ -16,7 +16,7 @@ spec:
           urlRewrite:
             path:
               type: ReplacePrefixMatch
-              replacePath: /
+              replacePrefixMatch: /
       backendRefs:
         - name: the-project-todos-backend-svc
           port: 80

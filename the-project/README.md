@@ -50,9 +50,11 @@ with read access to Secrets in the cluster can still print the values.
 
 ## Deploy
 
-Images are pushed to Docker Hub with a unique tag, and the Deployments are
-updated with `kubectl set image`; `imagePullPolicy: IfNotPresent` means a
-changed tag is what triggers the rollout and the pull.
+Images are pushed to Docker Hub as
+`daduam0/dwk-the-project-todos-backend:<tag>` and
+`daduam0/dwk-the-project-todos:<tag>`, and the Deployments are updated with
+`kubectl set image`; `imagePullPolicy: IfNotPresent` means a changed tag is what
+triggers the rollout and the pull.
 
 ```bash
 cd the-project
@@ -63,8 +65,9 @@ docker push "daduam0/dwk-the-project-todos-backend:$TAG"
 docker build -t "daduam0/dwk-the-project-todos:$TAG" todos
 docker push "daduam0/dwk-the-project-todos:$TAG"
 
-kubectl apply -k kubernetes/overlays/dev
+kubectl create namespace project --dry-run=client -o yaml | kubectl apply -f -
 sops -d kubernetes/overlays/dev/secret.enc.yaml | kubectl apply -f -
+kubectl apply -k kubernetes/overlays/dev
 kubectl -n project set image deployment/the-project-todos-backend \
     the-project-todos-backend="daduam0/dwk-the-project-todos-backend:$TAG"
 kubectl -n project set image deployment/the-project-todos \
@@ -75,9 +78,35 @@ kubectl -n project rollout status deployment/the-project-todos --timeout=180s
 ```
 
 The StatefulSet `rollout status` waits for the `pg_isready` readiness probe, so
-the backend does not start against a database that is still coming up. Postgres
-may briefly be in `CreateContainerConfigError` between the overlay apply and the
-Secret apply; it recovers on its own once the Secret exists.
+the backend does not start against a database that is still coming up. Applying
+the Secret before the overlay keeps Postgres out of
+`CreateContainerConfigError`.
+
+## Release pipeline
+
+[`.github/workflows/the-project.yaml`](../.github/workflows/the-project.yaml)
+runs on pushes to `main` and on `v*.*.*` tags. It builds and pushes both images
+tagged `<branch-or-tag>-<commit-sha>` to Docker Hub, then deploys to DOKS:
+
+1. writes the DOKS kubeconfig from the `KUBECONFIG_B64` secret;
+2. logs in to Docker Hub and pushes `daduam0/dwk-the-project-todos-backend` and
+   `daduam0/dwk-the-project-todos`;
+3. decrypts `kubernetes/overlays/dev/secret.enc.yaml` with `sops` and applies
+   the namespace and Secret;
+4. sets both images in the dev overlay with `kustomize edit set image`, applies
+   `kustomize build`, and waits for the Postgres, backend and frontend rollouts.
+
+Repository secrets needed (Settings → Secrets and variables → Actions):
+
+| Secret | Value |
+| --- | --- |
+| `KUBECONFIG_B64` | `doctl kubernetes cluster kubeconfig show dwk-cluster \| base64 -w0` |
+| `DOCKER_PASSWORD` | Docker Hub access token for `daduam0` with push permission |
+| `SOPS_AGE_KEY` | Contents of `~/.config/sops/age/keys.txt` |
+
+The pipeline runs the same steps as the manual deploy above, so a local deploy
+is still useful before pushing. The DOKS cluster ships Cilium with the `cilium`
+GatewayClass, so no cluster addon is configured by the pipeline.
 
 ## Access
 
