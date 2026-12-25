@@ -101,7 +101,9 @@ images tagged `<branch-or-tag>-<commit-sha>` to Docker Hub, then deploys to DOKS
    rollouts in that namespace.
 
 Each environment gets its own namespace, PVCs, database and `ns-<namespace>-gateway-lb`
-load balancer. Deleting a branch does not yet remove its namespace.
+load balancer. Deleting a branch triggers
+[`delete-environment.yaml`](../.github/workflows/delete-environment.yaml), which
+deletes the matching namespace (never `project`).
 
 Repository secrets needed (Settings → Secrets and variables → Actions):
 
