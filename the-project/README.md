@@ -85,16 +85,23 @@ the Secret before the overlay keeps Postgres out of
 ## Release pipeline
 
 [`.github/workflows/the-project.yaml`](../.github/workflows/the-project.yaml)
-runs on pushes to `main` and on `v*.*.*` tags. It builds and pushes both images
-tagged `<branch-or-tag>-<commit-sha>` to Docker Hub, then deploys to DOKS:
+runs on pushes to any branch and on `v*.*.*` tags. It builds and pushes both
+images tagged `<branch-or-tag>-<commit-sha>` to Docker Hub, then deploys to DOKS:
 
 1. writes the DOKS kubeconfig from the `KUBECONFIG_B64` secret;
 2. logs in to Docker Hub and pushes `daduam0/dwk-the-project-todos-backend` and
    `daduam0/dwk-the-project-todos`;
-3. decrypts `kubernetes/overlays/dev/secret.enc.yaml` with `sops` and applies
-   the namespace and Secret;
-4. sets both images in the dev overlay with `kustomize edit set image`, applies
-   `kustomize build`, and waits for the Postgres, backend and frontend rollouts.
+3. picks the target namespace: `project` for `main` and tags, the branch name
+   for any other branch (branch names must be valid Kubernetes namespace
+   names);
+4. decrypts `kubernetes/overlays/dev/secret.enc.yaml` with `sops`, rewrites the
+   Secret's namespace and `DATABASE_URL` for the target namespace, and applies it;
+5. sets the namespace and both images in the dev overlay with `kustomize edit`,
+   applies `kustomize build`, and waits for the Postgres, backend and frontend
+   rollouts in that namespace.
+
+Each environment gets its own namespace, PVCs, database and `ns-<namespace>-gateway-lb`
+load balancer. Deleting a branch does not yet remove its namespace.
 
 Repository secrets needed (Settings → Secrets and variables → Actions):
 

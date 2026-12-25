@@ -3,7 +3,7 @@ name: Release application
 on:
   push:
     branches:
-      - main
+      - '**'
     tags:
       - 'v*.*.*'
 
@@ -22,6 +22,14 @@ jobs:
     steps:
       - name: Checkout
         uses: actions/checkout@v7
+
+      - name: Determine environment namespace
+        run: |
+          if [ "$GITHUB_REF_TYPE" = "branch" ] && [ "$GITHUB_REF_NAME" != "main" ]; then
+            echo "NAMESPACE=$GITHUB_REF_NAME" >> "$GITHUB_ENV"
+          else
+            echo "NAMESPACE=$PROJECT_NAMESPACE" >> "$GITHUB_ENV"
+          fi
 
       - name: Set up kubeconfig for DOKS
         env:
@@ -64,9 +72,12 @@ jobs:
         env:
           SOPS_AGE_KEY: ${{ secrets.SOPS_AGE_KEY }}
         run: |
-          kubectl create namespace "$PROJECT_NAMESPACE" \
+          kubectl create namespace "$NAMESPACE" \
             --dry-run=client -o yaml | kubectl apply -f -
           sops --decrypt the-project/kubernetes/overlays/dev/secret.enc.yaml \
+            | sed \
+                -e "s|namespace: project|namespace: $NAMESPACE|" \
+                -e "s|postgres-svc[.]project|postgres-svc.$NAMESPACE|" \
             | kubectl apply -f -
 
       - name: Set up Kustomize
@@ -75,11 +86,14 @@ jobs:
       - name: Deploy
         run: |
           cd the-project/kubernetes/overlays/dev
+          kustomize edit set namespace "$NAMESPACE"
           kustomize edit set image \
             "daduam0/dwk-the-project-todos-backend=$DOCKER_USERNAME/dwk-the-project-todos-backend:$IMAGE_TAG" \
             "daduam0/dwk-the-project-todos=$DOCKER_USERNAME/dwk-the-project-todos:$IMAGE_TAG"
-          kustomize build . | kubectl apply -f -
-          kubectl -n "$PROJECT_NAMESPACE" rollout status statefulset/postgres-stset --timeout=300s
-          kubectl -n "$PROJECT_NAMESPACE" rollout status deployment/the-project-todos-backend --timeout=180s
-          kubectl -n "$PROJECT_NAMESPACE" rollout status deployment/the-project-todos --timeout=180s
-          kubectl -n "$PROJECT_NAMESPACE" get pods,svc,gateway
+          kustomize build . \
+            | sed "s|ns-project-gateway-lb|ns-$NAMESPACE-gateway-lb|g" \
+            | kubectl apply -f -
+          kubectl -n "$NAMESPACE" rollout status statefulset/postgres-stset --timeout=300s
+          kubectl -n "$NAMESPACE" rollout status deployment/the-project-todos-backend --timeout=180s
+          kubectl -n "$NAMESPACE" rollout status deployment/the-project-todos --timeout=180s
+          kubectl -n "$NAMESPACE" get pods,svc,gateway
