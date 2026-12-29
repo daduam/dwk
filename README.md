@@ -41,3 +41,4 @@
 * [3.6. The project, step 15](https://github.com/daduam/dwk/tree/3.6)
 * [3.7. The project, step 16](https://github.com/daduam/dwk/tree/3.7/the-project)
 * [3.8. The project, step 17](https://github.com/daduam/dwk/tree/3.8)
+* [3.9. DBaaS vs DIY](https://github.com/daduam/dwk/tree/3.9/the-project)
